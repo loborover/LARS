@@ -18,6 +18,7 @@ except ImportError:
     ParseError = None
 
 from core.redis_client import get_redis, close_redis
+from services.warm_cache_service import warm_all
 
 settings = get_settings()
 scheduler = AsyncIOScheduler(timezone=settings.SCHEDULER_TIMEZONE)
@@ -41,9 +42,50 @@ async def lifespan(app: FastAPI):
         id="psi_monitor",
         kwargs={"ws_manager": ws_manager}
     )
+    # Warm Cache: 5분마다 PSI + PartList 사전 계산 갱신
+    scheduler.add_job(
+        warm_all,
+        "interval",
+        minutes=5,
+        id="warm_cache",
+    )
     scheduler.start()
     print(f"[LARS] PSI 모니터 스케줄러 시작 (interval={settings.PSI_MONITOR_INTERVAL_MINUTES}분, tz={settings.SCHEDULER_TIMEZONE})")
     print(f"[LARS] AI 모드: {settings.AI_MODE}")
+
+    # 앱 시작 시 즉시 Warm-up (비동기, 시작 블로킹 없음)
+    import asyncio
+    asyncio.create_task(warm_all())
+    print("[LARS] Warm Cache 초기화 task 등록 완료")
+
+    # [Phase 24] Stuck Batch 복구 로직
+    async def recover_stuck_batches():
+        """서버 시작 시 'processing' 상태로 남은 배치를 'failed'로 복구"""
+        from models.import_batch import ImportBatch
+        from sqlmodel import select
+        from datetime import datetime, timedelta
+
+        async with get_session_context() as session:
+            # 1시간 이상 processing 상태인 배치만 복구 (진행 중인 것 보호)
+            cutoff = datetime.utcnow() - timedelta(hours=1)
+            stmt = select(ImportBatch).where(
+                ImportBatch.status == "processing",
+                ImportBatch.started_at < cutoff
+            )
+            res = await session.execute(stmt)
+            stuck = res.scalars().all()
+
+            for batch in stuck:
+                batch.status = "failed"
+                batch.error_log = {"error": "서버 재시작으로 인해 중단된 작업"}
+                batch.finished_at = datetime.utcnow()
+                session.add(batch)
+
+            if stuck:
+                await session.commit()
+                print(f"[LARS] {len(stuck)}개 stuck batch 복구 완료")
+
+    asyncio.create_task(recover_stuck_batches())
 
     yield
 

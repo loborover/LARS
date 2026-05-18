@@ -356,6 +356,18 @@
 
 ---
 
+- Date: 2026-05-18
+- Role: Coder (Gemini)
+- Action: Phase 22 (Task I~N), Phase 23, Phase 24 완료 — PSI 고도화, UI 개선 및 버그 수정
+- Reason: PSI 다중 필터 요구사항 반영, PartList 스크롤 및 Sticky 헤더 문제 해결, 영상 분석 기반 5대 버그(Deadlock, None 표시 등) 수정
+- Result: 
+  - [Phase 22] /psi/filter-options 구현, build_psi_matrix_v2 다중 필터 지원, MultiSelectCombobox 도입, PSIMatrixV2 열 순서 재배치
+  - [Phase 23] PartListPage 이중 스크롤 제거 및 thead/tfoot sticky 고정 (flex-col 구조 개선)
+  - [Phase 24] PSI 재계산 Deadlock 방지(asyncio.Lock), Shortage 티켓 available_qty None 처리, PSIPage/PartListPage 로딩 시 깜빡임/0표시 방지(keepPreviousData), Stuck Import 배치 자동 복구
+- Ref: Phase22_Coder_Instructions.md, Phase23_Coder_Instructions.md, Phase24_Coder_Instructions.md
+
+---
+
 ## 현재 시스템 상태 (2026-05-18 기준)
 
 ### 서버 프로세스
@@ -374,20 +386,21 @@
 | BOM API | Tree + Amount View + Reverse Lookup |
 | DP API | Batch 목록/조회/삭제, Target 관리, /dp/lots-raw |
 | PartList API | /pl, /pl/lot-view, /pl/psi-matrix, /pl/filter-options, /pl/export |
-| PSI API | 4행 블록 매트릭스 V2, 입출고 기록 CRUD, /psi/filter-options |
+| PSI API | 4행 블록 매트릭스 V2, 입출고 기록 CRUD, /psi/filter-options(다중필터 지원) |
 | ItemMaster API | Redis 캐싱, Background rebuild, parse_vendor_name() |
 | User Assignment | user_assignments 테이블, /admin/assignments |
 | core/utils.py | parse_vendor_name() 공유 유틸 |
+| Lock 시스템 | PSI 재계산 시 Deadlock 방지 Lock 적용 |
 
 ### 프론트엔드 (.WebUI/)
 | 구분 | 상태 |
 |---|---|
 | BOM 상세 | Tree View + Amount View + 단일 suffix 단일행 표시 |
 | DP Viewer | Batch 콤팩트 선택바 + Raw Table 라인필터 + Print View |
-| PartList | 3탭(요약/Lot뷰/PSI매트릭스) + 필터 패널(Expeditor/SupplyType/Line) |
+| PartList | 3탭(요약/Lot뷰/PSI매트릭스) + 필터 패널(Expeditor/SupplyType/Line) + Sticky 헤더/이중 스크롤 수정 |
 | PartList Lot뷰 | 2행 헤더(Description/품번+UOM), BOM 더블클릭 이동 |
 | PartList PSI | Description→협력사→2차협력사→품번 고정열, 주차+요일 2행 날짜헤더, UOM열 |
-| PSI 매트릭스 V2 | 4행 블록 rowSpan 인라인 편집, Expeditor/SupplyType 필터 |
+| PSI 매트릭스 V2 | 4행 블록 rowSpan 인라인 편집, 다중 필터(Line/Model/WO), 열 재배치 완료 |
 | Admin | 담당자 배정 탭 (Vendor/Line/Model 배정 관리) |
 
 ### 실데이터 현황
@@ -400,7 +413,6 @@
 ### 미완료 / 다음 과제
 | 항목 | 우선도 | 비고 |
 |---|---|---|
-| Phase 22-I~N 구현 | **High** | PSI 다중필터(Line/Model/WO) + PSIMatrixV2 열 재배치. 지시문: Phase22_Coder_Instructions.md |
 | ERP 연동 import | Medium | data_source="erp" 태그 체계 완비, API 미구현 |
 | pytest 단위 테스트 | Low | 미착수 |
 

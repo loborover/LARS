@@ -227,6 +227,10 @@ async def set_target_batch(
     if dates:
         background_tasks.add_task(recompute_background, engine, dates, batch_id)
 
+    # Warm Cache 무효화 및 재계산
+    from services.warm_cache_service import invalidate_and_rewarm
+    background_tasks.add_task(invalidate_and_rewarm)
+
     return {
         "status": "ok",
         "target_batch_id": batch_id,

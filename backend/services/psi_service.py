@@ -1,5 +1,6 @@
 from typing import Optional, List, Dict, Any
 from datetime import date, timedelta
+import asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import func
 from sqlmodel import select
@@ -11,6 +12,8 @@ from models.part_list import PartListSnapshot
 from models.user import User
 from models.bom import BomItem
 from schemas.psi import PsiFilterParams, PsiRowFull, DateHeader
+
+_recompute_lock = asyncio.Lock()
 
 async def get_target_dp_batch_id() -> int | None:
     from core.redis_client import get_redis
@@ -57,56 +60,57 @@ async def recompute_required_for_dates(session: AsyncSession, dates: List[date])
     if not dates:
         return 0
 
-    # 해당 날짜들의 required_qty 합계 계산 (part_list_snapshots)
-    stmt = (
-        select(
-            PartListSnapshot.snapshot_date,
-            PartListSnapshot.part_number,
-            func.sum(PartListSnapshot.required_qty).label("req_qty")
-        )
-        .where(PartListSnapshot.snapshot_date.in_(dates))
-        .group_by(PartListSnapshot.snapshot_date, PartListSnapshot.part_number)
-    )
-    res = await session.execute(stmt)
-    req_data = res.all()
-    
-    # IT 품목에 있는 part_number 목록 가져오기
-    stmt_items = select(ItemMaster.id, ItemMaster.part_number).where(ItemMaster.is_active == True)
-    res_items = await session.execute(stmt_items)
-    item_map = {part_no: i_id for i_id, part_no in res_items.all()}
-    
-    if not item_map:
-        return 0
-        
-    upserted = 0
-    # Group required qtys
-    req_dict = {} # (item_id, date) -> qty
-    for snapshot_date, part_number, req_qty in req_data:
-        if part_number in item_map:
-            item_id = item_map[part_number]
-            s_date = snapshot_date.date() if hasattr(snapshot_date, 'date') else snapshot_date
-            req_dict[(item_id, s_date)] = float(req_qty)
-            
-    # Process PSI records
-    for (item_id, p_date), qty in req_dict.items():
-        stmt = select(PsiRecord).where(PsiRecord.item_id == item_id, PsiRecord.psi_date == p_date)
-        res = await session.execute(stmt)
-        record = res.scalar_one_or_none()
-        
-        if record:
-            record.required_qty = qty
-        else:
-            record = PsiRecord(
-                item_id=item_id,
-                psi_date=p_date,
-                required_qty=qty,
-                available_qty=None
+    async with _recompute_lock:
+        # 해당 날짜들의 required_qty 합계 계산 (part_list_snapshots)
+        stmt = (
+            select(
+                PartListSnapshot.snapshot_date,
+                PartListSnapshot.part_number,
+                func.sum(PartListSnapshot.required_qty).label("req_qty")
             )
-            session.add(record)
-        upserted += 1
+            .where(PartListSnapshot.snapshot_date.in_(dates))
+            .group_by(PartListSnapshot.snapshot_date, PartListSnapshot.part_number)
+        )
+        res = await session.execute(stmt)
+        req_data = res.all()
         
-    await session.commit()
-    return upserted
+        # IT 품목에 있는 part_number 목록 가져오기
+        stmt_items = select(ItemMaster.id, ItemMaster.part_number).where(ItemMaster.is_active == True)
+        res_items = await session.execute(stmt_items)
+        item_map = {part_no: i_id for i_id, part_no in res_items.all()}
+        
+        if not item_map:
+            return 0
+            
+        upserted = 0
+        # Group required qtys
+        req_dict = {} # (item_id, date) -> qty
+        for snapshot_date, part_number, req_qty in req_data:
+            if part_number in item_map:
+                item_id = item_map[part_number]
+                s_date = snapshot_date.date() if hasattr(snapshot_date, 'date') else snapshot_date
+                req_dict[(item_id, s_date)] = float(req_qty)
+                
+        # Process PSI records
+        for (item_id, p_date), qty in req_dict.items():
+            stmt = select(PsiRecord).where(PsiRecord.item_id == item_id, PsiRecord.psi_date == p_date)
+            res = await session.execute(stmt)
+            record = res.scalar_one_or_none()
+            
+            if record:
+                record.required_qty = qty
+            else:
+                record = PsiRecord(
+                    item_id=item_id,
+                    psi_date=p_date,
+                    required_qty=qty,
+                    available_qty=None
+                )
+                session.add(record)
+            upserted += 1
+            
+        await session.commit()
+        return upserted
 
 async def get_matrix(session: AsyncSession, date_from: date, date_to: date, item_ids: Optional[List[int]] = None) -> dict:
     # (Existing method kept for backward compatibility)
@@ -352,7 +356,7 @@ async def get_shortage_summary(session: AsyncSession, as_of_date: date) -> List[
                 "description": item.description,
                 "psi_date": rec.psi_date,
                 "required_qty": float(rec.required_qty),
-                "available_qty": float(rec.available_qty) if rec.available_qty is not None else None,
+                "available_qty": float(rec.available_qty) if rec.available_qty is not None else 0.0,
                 "shortage_qty": float(shortage)
             })
             
@@ -506,6 +510,35 @@ async def one_click_solution(session: AsyncSession, user_id: int) -> Dict[str, A
         "elapsed_sec": round(elapsed, 2)
     }
 
+async def get_psi_filter_options(session: AsyncSession) -> dict:
+    """PSI 필터 선택지 반환: lines, models, work_orders"""
+    from services.part_list_service import get_target_dp_batch_id
+    from models.daily_plan import DailyPlanLot
+
+    batch_id = await get_target_dp_batch_id()
+    if not batch_id:
+        return {"lines": [], "models": [], "work_orders": []}
+
+    stmt = select(
+        DailyPlanLot.line_code,
+        DailyPlanLot.model_code,
+        DailyPlanLot.suffix,
+        DailyPlanLot.wo_number,
+    ).where(DailyPlanLot.batch_id == batch_id).distinct()
+
+    res = await session.execute(stmt)
+    rows = res.all()
+
+    lines = sorted({r.line_code for r in rows if r.line_code})
+    models = sorted({
+        f"{r.model_code}.{r.suffix}" if r.suffix else r.model_code
+        for r in rows if r.model_code
+    })
+    work_orders = sorted({r.wo_number for r in rows if r.wo_number})
+
+    return {"lines": lines, "models": models, "work_orders": work_orders}
+
+
 async def build_psi_matrix_v2(
     session: AsyncSession,
     date_from: date,
@@ -513,13 +546,36 @@ async def build_psi_matrix_v2(
     expeditor_user_id: Optional[int] = None,
     supply_type: Optional[str] = None,
     vendor_code: Optional[str] = None,
+    line_codes: list[str] | None = None,
+    model_numbers: list[str] | None = None,
+    wo_numbers: list[str] | None = None,
+    _skip_cache: bool = False,
 ) -> dict:
     """
     4행 블록 PSI 매트릭스 계산.
     날짜 범위: date_from ~ date_from + (days - 1)
+    필터 없는 기본 요청은 warm cache에서 즉시 반환.
     """
+    # ── 캐시 조회 (필터 없는 기본 요청만) ──────────────────────────
+    _is_default = (
+        not _skip_cache
+        and expeditor_user_id is None
+        and supply_type is None
+        and vendor_code is None
+        and not line_codes
+        and not model_numbers
+        and not wo_numbers
+    )
+    if _is_default:
+        from services.warm_cache_service import get_cache, psi_key
+        cached = await get_cache(psi_key(date_from.isoformat(), days))
+        if cached is not None:
+            return cached
+    # ────────────────────────────────────────────────────────────────
+
     import polars as pl
     from sqlalchemy import text
+    from core.utils import parse_vendor_name
 
     date_to = date_from + timedelta(days=days - 1)
     date_list = [date_from + timedelta(days=i) for i in range(days)]
@@ -588,6 +644,49 @@ async def build_psi_matrix_v2(
     if supply_type:
         part_numbers = [pn for pn in part_numbers if bom_map.get(pn, {}).get("supply_type") == supply_type]
         items = [it for it in items if it.part_number in set(part_numbers)]
+        if not items:
+            return {"date_columns": date_strs, "rows": []}
+
+    # ─────────────────────────────────────────────────────────────────
+    # 2.1 다중 필터 적용 (Line, Model, WO)
+    # ─────────────────────────────────────────────────────────────────
+    if line_codes or model_numbers or wo_numbers:
+        from models.daily_plan import DailyPlanLot
+        from models.part_list import PartListSnapshot
+        from sqlalchemy import or_, and_
+
+        lot_stmt = select(DailyPlanLot.id)
+        if line_codes:
+            lot_stmt = lot_stmt.where(DailyPlanLot.line_code.in_(line_codes))
+        if model_numbers:
+            model_conditions = []
+            for mn in model_numbers:
+                if '.' in mn:
+                    mc, sf = mn.split('.', 1)
+                    model_conditions.append(
+                        and_(DailyPlanLot.model_code == mc, DailyPlanLot.suffix == sf)
+                    )
+                else:
+                    model_conditions.append(DailyPlanLot.model_code == mn)
+            lot_stmt = lot_stmt.where(or_(*model_conditions))
+        if wo_numbers:
+            lot_stmt = lot_stmt.where(DailyPlanLot.wo_number.in_(wo_numbers))
+
+        lot_res = await session.execute(lot_stmt)
+        lot_ids = [r[0] for r in lot_res.all()]
+        if not lot_ids:
+            return {"date_columns": date_strs, "rows": []}
+
+        snap_pn_stmt = (
+            select(PartListSnapshot.part_number)
+            .where(PartListSnapshot.lot_id.in_(lot_ids))
+            .distinct()
+        )
+        snap_pn_res = await session.execute(snap_pn_stmt)
+        filtered_pns = {r[0] for r in snap_pn_res.all()}
+
+        part_numbers = [pn for pn in part_numbers if pn in filtered_pns]
+        items = [it for it in items if it.part_number in filtered_pns]
         if not items:
             return {"date_columns": date_strs, "rows": []}
 
@@ -678,8 +777,8 @@ async def build_psi_matrix_v2(
             "level": binfo.get("level"),
             "supply_type": binfo.get("supply_type"),
             "uom": binfo.get("uom", "EA"),
-            "vendor_primary": item.vendor_raw,
-            "vendor_secondary": item.lower_vendor_raw,
+            "vendor_primary": parse_vendor_name(item.vendor_raw),
+            "vendor_secondary": parse_vendor_name(item.lower_vendor_raw),
             "plan_qty": plan_qty_map.get(pn, 0.0),
             "inventory_qty": inventory,
             "by_date": by_date,
@@ -689,6 +788,7 @@ async def build_psi_matrix_v2(
     rows.sort(key=lambda r: r["plan_qty"], reverse=True)
 
     return {"date_columns": date_strs, "rows": rows}
+
 
 async def upsert_daily_record(
     session: AsyncSession,

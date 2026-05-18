@@ -43,6 +43,14 @@ class Settings(BaseSettings):
     BOMDB_PATH: str = "/test/AutoReport/BOMDB"
     DPDB_PATH: str = "/test/AutoReport/DPDB"
 
+    # 네이버 지도 API (Naver Cloud Platform)
+    NAVER_MAP_CLIENT_ID: str = ""
+    NAVER_MAP_CLIENT_SECRET: str = ""
+
+    # 공장 기준 좌표 (협력사 지도 기본 중심점)
+    PLANT_LAT: float = 37.3595704
+    PLANT_LNG: float = 127.1052133
+
     class Config:
         env_file = ".env"
 

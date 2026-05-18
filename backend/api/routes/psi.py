@@ -123,6 +123,14 @@ async def get_shortage(
 # PSI Matrix V2 (4행 블록)
 # ─────────────────────────────────────────────────────────────────────
 
+@router.get("/filter-options")
+async def get_psi_filter_options(
+    session: AsyncSession = Depends(get_session),
+):
+    """PSI 필터 선택지 (현재 Target Batch 기준): lines, models, work_orders"""
+    return await psi_service.get_psi_filter_options(session)
+
+
 @router.get("/matrix-v2", response_model=PsiMatrixV2Response)
 async def get_psi_matrix_v2(
     date_from: Optional[date] = None,
@@ -130,6 +138,9 @@ async def get_psi_matrix_v2(
     expeditor_user_id: Optional[int] = None,
     supply_type: Optional[str] = None,
     vendor_code: Optional[str] = None,
+    line_codes: List[str] = Query(default=[]),
+    model_numbers: List[str] = Query(default=[]),
+    wo_numbers: List[str] = Query(default=[]),
     session: AsyncSession = Depends(get_session),
 ):
     """4행 블록 PSI 매트릭스. date_from 미입력 시 오늘 기준."""
@@ -144,6 +155,9 @@ async def get_psi_matrix_v2(
         expeditor_user_id=expeditor_user_id,
         supply_type=supply_type,
         vendor_code=vendor_code,
+        line_codes=line_codes or None,
+        model_numbers=model_numbers or None,
+        wo_numbers=wo_numbers or None,
     )
     return data
 

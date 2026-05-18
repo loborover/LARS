@@ -245,11 +245,27 @@ async def get_lot_view(
     line_code: Optional[str] = None,
     supply_type: Optional[str] = None,
     expeditor_user_id: Optional[int] = None,
+    _skip_cache: bool = False,
 ) -> dict:
     """
     Lot View 피벗: rows = Lots, cols = part_numbers
     batch_id 기준 필터, total_qty 상위 300 품번만 컬럼으로 반환
+    필터 없는 기본 요청은 warm cache에서 즉시 반환.
     """
+    # ── 캐시 조회 ────────────────────────────────────────────────
+    _is_default = (
+        not _skip_cache
+        and line_code is None
+        and supply_type is None
+        and expeditor_user_id is None
+    )
+    if _is_default:
+        from services.warm_cache_service import get_cache, pl_lot_key
+        cached = await get_cache(pl_lot_key(batch_id))
+        if cached is not None:
+            return cached
+    # ────────────────────────────────────────────────────────────
+
     from sqlalchemy import text
     import polars as pl
 
@@ -377,11 +393,27 @@ async def get_psi_matrix(
     line_code: Optional[str] = None,
     supply_type: Optional[str] = None,
     expeditor_user_id: Optional[int] = None,
+    _skip_cache: bool = False,
 ) -> dict:
     """
     PSI Matrix 피벗: rows = part_numbers, cols = dates
     total_qty 상위 200 품번, 날짜 오름차순
+    필터 없는 기본 요청은 warm cache에서 즉시 반환.
     """
+    # ── 캐시 조회 ────────────────────────────────────────────────
+    _is_default = (
+        not _skip_cache
+        and line_code is None
+        and supply_type is None
+        and expeditor_user_id is None
+    )
+    if _is_default:
+        from services.warm_cache_service import get_cache, pl_psi_key
+        cached = await get_cache(pl_psi_key(batch_id))
+        if cached is not None:
+            return cached
+    # ────────────────────────────────────────────────────────────
+
     from sqlalchemy import text
     import polars as pl
 

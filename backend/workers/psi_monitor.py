@@ -28,7 +28,7 @@ async def check_psi_shortages(ws_manager=None):
                 f"품번: {item['part_number']}\n"
                 f"품명: {item.get('description', '-')}\n"
                 f"날짜: {item['psi_date']}\n"
-                f"필요: {item['required_qty']}, 보유: {item.get('available_qty', 0)}, "
+                f"필요: {item['required_qty']}, 보유: {item.get('available_qty') or 0}, "
                 f"부족: {item['shortage_qty']}"
             )
             await ticket_service.create_ticket(

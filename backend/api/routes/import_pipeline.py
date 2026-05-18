@@ -181,7 +181,10 @@ async def process_batch(
             dates = await daily_plan_service.get_dates_in_df(df)
             background_tasks.add_task(part_list_service.recompute_background, engine, dates, batch.id)
             background_tasks.add_task(psi_service.recompute_all_background, engine)
-        
+            # Warm Cache 무효화 및 재계산
+            from services.warm_cache_service import invalidate_and_rewarm
+            background_tasks.add_task(invalidate_and_rewarm)
+
         batch.status = "success"
         batch.finished_at = datetime.utcnow()
     except Exception as e:

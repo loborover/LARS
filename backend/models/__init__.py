@@ -11,3 +11,4 @@ from .ticket import Ticket
 from .import_batch import ImportBatch
 from .ai import MeetingRecord, AgentLog
 from .assignment import UserAssignment
+from .logistics import PlantZone, PlantRoute, SupplierLocation
