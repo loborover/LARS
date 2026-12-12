@@ -8,3 +8,6 @@ backend/data/raw/
 # 서버 설정 / 데이터
 .env
 /data/
+
+# Claude Code 로컬 작업트리 (커밋 대상 아님)
+.claude/worktrees/
