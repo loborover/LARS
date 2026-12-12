@@ -1,5 +1,10 @@
 bin/
 obj/
 .vs/
-*.userbackend/data/
+*.user
+backend/data/
 backend/data/raw/
+
+# 서버 설정 / 데이터
+.env
+/data/

@@ -1,17 +1,23 @@
 # LARS AI Service — AI PC(192.168.0.100)에서 실행
-# 사전 요건: Docker Desktop + NVIDIA Container Toolkit 설치, Ollama 별도 실행
-version: "3.9"
+# 사전 요건: Docker + NVIDIA Container Toolkit 설치, Ollama 별도 실행
+#
+# 업데이트 방법 (AI PC에서):
+#   docker compose -f docker-compose.ai.yml pull
+#   docker compose -f docker-compose.ai.yml up -d
 
 services:
   lars-ai:
-    build: ./lars_ai_service
+    image: ${LARS_REGISTRY:-ghcr.io/loborover}/lars-ai-service:${LARS_TAG:-latest}
     container_name: lars-ai-service
     ports:
       - "8088:8088"
     environment:
-      - OLLAMA_URL=http://host.docker.internal:11434
-      - WHISPER_MODEL=large-v3
-      - PIPER_VOICE=ko_KR-kss-medium
+      - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
+      - WHISPER_MODEL=${WHISPER_MODEL:-large-v3}
+      - PIPER_VOICE=${PIPER_VOICE:-ko_KR-kss-medium}
+    extra_hosts:
+      # Linux에서도 host.docker.internal 로 호스트의 Ollama에 접근할 수 있게 합니다.
+      - "host.docker.internal:host-gateway"
     volumes:
       - piper_models:/root/.local/share/piper
       - whisper_models:/root/.cache/huggingface

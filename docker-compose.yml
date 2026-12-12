@@ -1,20 +1,72 @@
-version: "3.9"
+# LARS 운영용 Docker Compose
+#
+# 업데이트 방법 (서버에서):
+#   docker compose pull && docker compose up -d
+#
+# 이미지는 GitHub에 코드가 올라갈 때마다 GitHub Actions가 자동으로 빌드하여
+# ghcr.io(GitHub Container Registry)에 올립니다.
+# 처음 설치할 때는 같은 폴더의 .env.example 을 .env 로 복사한 뒤 값을 채워 주세요.
+
 services:
   postgres:
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
-      POSTGRES_DB: lars_db
-      POSTGRES_USER: lars
-      POSTGRES_PASSWORD: lars_secret
+      POSTGRES_DB: ${POSTGRES_DB:-lars_db}
+      POSTGRES_USER: ${POSTGRES_USER:-lars}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lars_secret}
     ports:
-      - "5433:5432"
+      - "${POSTGRES_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "${REDIS_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ${LARS_REGISTRY:-ghcr.io/loborover}/lars-backend:${LARS_TAG:-latest}
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      # 컨테이너 내부 네트워크 주소로 고정 (.env 의 localhost 값보다 우선)
+      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-lars}:${POSTGRES_PASSWORD:-lars_secret}@postgres:5432/${POSTGRES_DB:-lars_db}
+      REDIS_URL: redis://redis:6379/0
+      JWT_SECRET_KEY: ${JWT_SECRET_KEY:-change-me-please-32-characters-min}
+      BOMDB_PATH: /data/BOMDB
+      DPDB_PATH: /data/DPDB
+    volumes:
+      # ERP 원본 파일(BOM/DP) 폴더. 서버의 실제 경로로 바꾸려면 .env 의 LARS_DATA_DIR 을 설정하세요.
+      - ${LARS_DATA_DIR:-./data}:/data
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  web:
+    image: ${LARS_REGISTRY:-ghcr.io/loborover}/lars-web:${LARS_TAG:-latest}
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-3000}:80"
+    depends_on:
+      - backend
 
 volumes:
   postgres_data:
