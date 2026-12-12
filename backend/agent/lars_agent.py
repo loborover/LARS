@@ -1,74 +1,84 @@
-import json
-import re
+"""
+LARS AI 에이전트: 자연어 질의 → (도구 호출 ↔ 결과) 반복 → 한국어 답변.
+제공사 중립 LLMProvider.chat_with_tools 를 사용하므로 EXAONE/OpenAI/Claude/Ollama 모두 동일하게 동작한다.
+"""
+from dataclasses import dataclass, field
+from datetime import date
+
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from agent.tools import available_tools, execute_tool
+from core.config import get_settings
 from llm.base import LLMProvider
-from agent.tools import TOOL_SCHEMAS, execute_tool
 
-LARS_SYSTEM_PROMPT = """당신은 LARS(Logistics Agent & Reporting System)의 AI 어시스턴트입니다.
-물류, 자재 수급, BOM, 생산계획 관련 질문에 답변합니다.
-답변은 항상 한국어로 합니다. 전문적이고 간결하게 답변하세요.
+LARS_SYSTEM_PROMPT = """당신은 LARS(Logistics Automation & Reporting System)의 물류·자재 관제 AI 어시스턴트입니다.
+오늘 날짜: {today}
 
-사용 가능한 데이터:
-- BOM (자재명세서): 모델별 부품 구성
-- DP (일일 생산계획): 라인별 생산 수량
-- PSI (수급 현황): 부품 필요량/보유량/부족분
-- IT (추적 품목): 관리 대상 부품 마스터
-- Ticket: 업무 현안 티켓
+역할
+- 물류 현황 모니터링, 자재 수급(PSI) 관리, BOM, 생산계획(DP), 재공(WIP), 협력사 리드타임, 공장 내 물류 경로 관련 질문에 답합니다.
+- 숫자나 현황을 말할 때는 반드시 도구로 실제 데이터를 조회한 뒤 답하고, 추측하지 마세요.
+- 필요한 경우 여러 도구를 연속으로 사용하세요. 예: 부족 품목 조회 → 해당 부품의 사용 모델 역전개 → 협력사 리드타임 확인.
+- 데이터가 없거나 도구 오류가 나면 그 사실을 그대로 알리세요.
+- 티켓 생성 같은 데이터 변경은 사용자가 요청했거나 명백히 필요한 경우에만 하고, 수행한 내용을 답변에 밝히세요.
 
-Tool을 사용할 때는 다음 JSON 형식으로 응답하세요:
-<tool_call>{"name": "tool_name", "arguments": {...}}</tool_call>
+답변 형식
+- 항상 한국어, 전문적이고 간결하게. 핵심 결론을 먼저, 근거 수치는 표나 목록으로."""
 
-Tool 결과를 받으면 한국어로 자연스럽게 해석하여 사용자에게 전달하세요."""
+
+@dataclass
+class AgentResult:
+    text: str
+    tool_trace: list[dict] = field(default_factory=list)
+    steps: int = 0
+
+
+async def run_detailed(
+    user_message: str,
+    session: AsyncSession,
+    llm: LLMProvider,
+    conversation_history: list[dict] | None = None,
+    max_steps: int | None = None,
+    allow_write: bool | None = None,
+) -> AgentResult:
+    settings = get_settings()
+    max_steps = max_steps or settings.AGENT_MAX_STEPS
+    allow_write = settings.AGENT_ALLOW_WRITE if allow_write is None else allow_write
+
+    tools = available_tools(allow_write)
+    specs = [t.spec for t in tools]
+    system = LARS_SYSTEM_PROMPT.format(today=date.today().isoformat())
+
+    # 클라이언트가 보낸 이력은 user/assistant 텍스트만 허용 (도구 메시지 위조 방지)
+    messages: list[dict] = [
+        {"role": m["role"], "content": str(m.get("content", ""))}
+        for m in (conversation_history or [])
+        if m.get("role") in ("user", "assistant") and m.get("content")
+    ]
+    messages.append({"role": "user", "content": user_message})
+
+    trace: list[dict] = []
+    for step in range(1, max_steps + 1):
+        turn = await llm.chat_with_tools(messages, system=system, tools=specs, max_tokens=settings.AGENT_MAX_TOKENS)
+        if not turn.tool_calls:
+            return AgentResult(text=turn.text.strip(), tool_trace=trace, steps=step)
+
+        messages.append(turn.to_message())
+        for call in turn.tool_calls:
+            result = await execute_tool(call.name, call.arguments, session, allow_write=allow_write)
+            trace.append({"name": call.name, "arguments": call.arguments, "ok": '"error"' not in result[:200]})
+            messages.append({"role": "tool", "tool_call_id": call.id, "name": call.name, "content": result})
+
+    # 최대 스텝 도달: 도구 없이 지금까지의 결과로 마무리 답변 요청
+    messages.append({"role": "user", "content": "도구 호출 한도에 도달했습니다. 지금까지 조회한 결과만으로 한국어로 최종 답변해 주세요."})
+    final = await llm.chat_with_tools(messages, system=system, tools=[], max_tokens=settings.AGENT_MAX_TOKENS)
+    return AgentResult(text=final.text.strip(), tool_trace=trace, steps=max_steps + 1)
+
 
 async def run(
     user_message: str,
     session: AsyncSession,
     llm: LLMProvider,
-    conversation_history: list[dict] | None = None
+    conversation_history: list[dict] | None = None,
 ) -> str:
-    """
-    사용자 메시지를 받아 LLM + Tool 조합으로 응답 생성.
-    단일 턴: Tool 1회 호출 후 최종 응답 반환 (multi-hop은 Phase 4).
-    """
-    messages = list(conversation_history or [])
-    messages.append({"role": "user", "content": user_message})
-
-    # 1차 LLM 호출 (Tool 사용 여부 판단)
-    first_response = await llm.chat(
-        messages=messages,
-        system=LARS_SYSTEM_PROMPT,
-        max_tokens=1024,
-    )
-
-    # Tool 호출 추출
-    tool_pattern = re.compile(r"<tool_call>(.*?)</tool_call>", re.DOTALL)
-    match = tool_pattern.search(first_response)
-
-    if not match:
-        return first_response
-
-    # Tool 실행
-    try:
-        tool_data = json.loads(match.group(1).strip())
-        tool_name = tool_data["name"]
-        tool_args = tool_data.get("arguments", {})
-    except (json.JSONDecodeError, KeyError):
-        return first_response
-
-    tool_result = await execute_tool(tool_name, tool_args, session)
-
-    # 2차 LLM 호출 (Tool 결과 기반 최종 응답)
-    messages.append({"role": "assistant", "content": first_response})
-    messages.append({
-        "role": "user",
-        "content": f"[Tool '{tool_name}' 실행 결과]\n{tool_result}\n\n위 결과를 바탕으로 사용자에게 한국어로 답변해주세요."
-    })
-
-    final_response = await llm.chat(
-        messages=messages,
-        system=LARS_SYSTEM_PROMPT,
-        max_tokens=1024,
-    )
-
-    # <tool_call> 태그 제거 후 최종 응답 반환
-    return tool_pattern.sub("", final_response).strip()
+    """하위 호환용: 최종 텍스트만 반환"""
+    return (await run_detailed(user_message, session, llm, conversation_history)).text
