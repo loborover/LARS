@@ -138,4 +138,5 @@ docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 - 예전에는 `docker compose up -d` 로 DB/Redis만 띄우고 백엔드(uvicorn)와 프론트(`npm run dev`)를 직접 실행했습니다.
   이제는 **백엔드와 WebUI도 컨테이너로** 함께 뜹니다. (예전 방식은 `LARS_Project/Server_Startup_Guide.md` 참고)
 - WebUI는 개발 서버(Vite) 대신 nginx가 빌드된 파일을 제공하고, `/api`, `/ws` 요청을 백엔드로 전달합니다.
+- 보안을 위해 PostgreSQL(5433)과 Redis(6379)는 서버 자신(127.0.0.1)에서만 접속됩니다. 다른 PC에서 DB에 접속해야 하면 `.env` 에 `DB_BIND=0.0.0.0` 을 넣으세요.
 - 컨테이너 안의 백엔드는 `.env` 의 `DATABASE_URL`/`REDIS_URL` 대신 내부 주소(`postgres`, `redis`)를 자동으로 사용합니다.
