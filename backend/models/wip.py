@@ -9,8 +9,12 @@ class FactoryLocation(SQLModel, table=True):
     code: str = Field(unique=True, index=True)
     name: str
     zone: Optional[str] = None
+    # 위치는 층 + 평면 좌표(x, y, mm)로만 판단합니다. 높이(Z)는 쓰지 않습니다.
+    floor: Optional[str] = Field(default=None, index=True)
     x_coord: Optional[float] = None
     y_coord: Optional[float] = None
+    # Layout Liner 도면의 객체 id(설비·도형). 도면과 위치를 잇는 선택 항목입니다.
+    layout_ref: Optional[str] = None
     is_active: bool = Field(default=True)
     created_at: Optional[datetime] = Field(default_factory=datetime.utcnow)
 
