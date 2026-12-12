@@ -27,10 +27,31 @@ class Settings(BaseSettings):
     # internal 모드용 (LARS AI Service)
     AI_SERVICE_URL: str = "http://192.168.0.100:8088"
 
-    # cloud 모드용
+    # cloud 모드용 (외부 AI API)
+    # openai_compatible: OpenAI, Gemini(OpenAI 호환), DeepSeek, Groq, Mistral, OpenRouter, Upstage 등
+    # anthropic: Anthropic Claude Messages API
+    CLOUD_LLM_PROVIDER: Literal["openai_compatible", "anthropic"] = "openai_compatible"
     CLOUD_LLM_BASE_URL: str = "https://api.openai.com/v1"
     CLOUD_LLM_MODEL: str = "gpt-4o"
     CLOUD_LLM_API_KEY: str = ""
+    CLOUD_EMBED_MODEL: str = "text-embedding-3-small"
+    # 제공사 전용 생성 옵션 (빈 값이면 보내지 않음)
+    CLOUD_LLM_REASONING_EFFORT: str = ""      # EXAONE: low | high | max
+    CLOUD_LLM_TEMPERATURE: float | None = None
+    CLOUD_LLM_TOP_P: float | None = None
+    CLOUD_LLM_EXTRA_BODY: str = ""            # 그 외 파라미터 JSON 문자열, 예: {"chat_template_kwargs": {"preserve_thinking": true}}
+    CLOUD_LLM_PASS_REASONING: bool = False    # 추론 내용(reasoning_content)을 이력에 되돌려 줌 (EXAONE: true 권장)
+    # cloud 모드에서 음성(STT/TTS)을 처리할 곳
+    # auto: 제공사가 음성을 지원하면 사용, 아니면 내부 AI Service(Whisper/Piper) 사용
+    # internal: 항상 내부 AI Service / provider: 항상 클라우드 제공사 / disabled: 음성 끔
+    CLOUD_VOICE_BACKEND: Literal["auto", "internal", "provider", "disabled"] = "auto"
+
+    # AI 에이전트 공통
+    LLM_NATIVE_TOOLS: bool = True        # 네이티브 Function Calling 사용 (미지원 모델이면 False → 텍스트 태그 폴백)
+    LLM_TIMEOUT_SECONDS: float = 120.0
+    AGENT_MAX_STEPS: int = 6             # 한 질문에서 허용하는 최대 도구 호출 라운드
+    AGENT_ALLOW_WRITE: bool = True       # 티켓 생성 등 데이터 변경 도구 허용 여부
+    AGENT_MAX_TOKENS: int = 8192         # 1회 응답 최대 토큰 (추론 모델은 사고 토큰 포함이므로 넉넉히)
 
     # Whisper (local 모드에서만 사용)
     WHISPER_MODEL_SIZE: str = "medium"

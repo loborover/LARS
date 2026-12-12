@@ -23,6 +23,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     text: str
     audio_base64: Optional[str] = None  # voice_response=True인 경우
+    tool_trace: list[dict] = []         # 에이전트가 사용한 도구 [{name, arguments, ok}]
+    model: Optional[str] = None
 
 @router.post("/ai/chat", response_model=ChatResponse)
 async def chat(
@@ -38,12 +40,13 @@ async def chat(
         raise HTTPException(status_code=503, detail="AI 서비스가 비활성화 상태입니다. 관리자에게 문의하세요.")
 
     try:
-        response_text = await lars_agent.run(
+        result = await lars_agent.run_detailed(
             user_message=req.message,
             session=session,
             llm=llm,
             conversation_history=req.history or [],
         )
+        response_text = result.text
     except Exception as e:
         raise HTTPException(status_code=503, detail=f"AI 서비스 오류: {str(e)}")
 
@@ -53,7 +56,7 @@ async def chat(
         if audio_bytes:
             audio_b64 = base64.b64encode(audio_bytes).decode()
 
-    return ChatResponse(text=response_text, audio_base64=audio_b64)
+    return ChatResponse(text=response_text, audio_base64=audio_b64, tool_trace=result.tool_trace, model=llm.model_name)
 
 
 @router.post("/ai/voice/transcribe")

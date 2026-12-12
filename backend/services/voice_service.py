@@ -13,16 +13,14 @@ async def transcribe(audio_bytes: bytes, ext: str = "webm") -> str:
     if settings.AI_MODE == "local":
         return await _transcribe_local(audio_bytes, ext, settings.WHISPER_MODEL_SIZE)
 
-    # internal / cloud: AIServiceProvider 사용
-    from llm.factory import get_llm_provider
-    provider = get_llm_provider()
+    # internal / cloud: 음성 Provider 사용 (cloud 는 CLOUD_VOICE_BACKEND 설정에 따름)
+    from llm.factory import get_voice_provider
+    provider = get_voice_provider()
     if provider is None:
-        return ""
-    if not hasattr(provider, "transcribe"):
         return ""
     return await provider.transcribe(audio_bytes, filename=f"audio.{ext}")
 
-async def synthesize(text: str) -> bytes:
+async def synthesize(text: str, voice: str | None = None) -> bytes:
     """텍스트 → 한국어 음성(MP3 bytes). AI_MODE에 따라 처리 방식 결정."""
     settings = get_settings()
 
@@ -32,12 +30,10 @@ async def synthesize(text: str) -> bytes:
     if settings.AI_MODE == "local":
         return await _synthesize_edge_tts(text)
 
-    # internal / cloud: AIServiceProvider 사용
-    from llm.factory import get_llm_provider
-    provider = get_llm_provider()
+    # internal / cloud: 음성 Provider 사용 (cloud 는 CLOUD_VOICE_BACKEND 설정에 따름)
+    from llm.factory import get_voice_provider
+    provider = get_voice_provider()
     if provider is None:
-        return b""
-    if not hasattr(provider, "synthesize"):
         return b""
     try:
         return await provider.synthesize(text)
