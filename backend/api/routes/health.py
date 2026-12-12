@@ -28,7 +28,7 @@ async def system_status() -> dict:
         settings = get_settings()
         
         if settings.AI_MODE == "cloud":
-            ai_ok = bool(settings.CLOUD_LLM_API_KEY and len(settings.CLOUD_LLM_API_KEY) > 10)
+            ai_ok = bool(settings.CLOUD_LLM_API_KEY)
         elif settings.AI_MODE == "internal":
             ai_ok = bool(settings.AI_SERVICE_URL)
         elif settings.AI_MODE == "local":

@@ -160,6 +160,7 @@ async def get_ai_config():
     return {
         "ai_mode": s.AI_MODE,
         "ai_service_url": s.AI_SERVICE_URL,
+        "cloud_llm_provider": s.CLOUD_LLM_PROVIDER,
         "cloud_llm_base_url": s.CLOUD_LLM_BASE_URL,
         "cloud_llm_model": s.CLOUD_LLM_MODEL,
         "cloud_api_key_set": bool(s.CLOUD_LLM_API_KEY),
@@ -195,7 +196,16 @@ async def test_ai_connection():
             return {"success": False, "message": f"Ollama 연결 실패: {e}"}
 
     if s.AI_MODE == "cloud":
-        return {"success": bool(s.CLOUD_LLM_API_KEY), "message": "API Key " + ("설정됨" if s.CLOUD_LLM_API_KEY else "미설정")}
+        if not s.CLOUD_LLM_API_KEY:
+            return {"success": False, "message": "CLOUD_LLM_API_KEY 미설정"}
+        # 실제로 짧은 요청을 보내 키/주소/모델명을 한 번에 검증
+        from llm.factory import build_provider
+        try:
+            provider = build_provider(s)
+            reply = await provider.chat([{"role": "user", "content": "ping 에 한 단어로 답하세요."}], max_tokens=256)
+            return {"success": True, "message": f"클라우드 LLM 연결 성공 ({s.CLOUD_LLM_PROVIDER} / {s.CLOUD_LLM_MODEL}): {reply[:80]}"}
+        except Exception as e:
+            return {"success": False, "message": f"클라우드 LLM 연결 실패: {type(e).__name__}: {str(e)[:300]}"}
 
     return {"success": False, "message": "알 수 없는 AI 모드"}
 
