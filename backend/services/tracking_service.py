@@ -299,6 +299,22 @@ def _check_allowed(t: Optional[ContainerType], loc: FactoryLocation) -> None:
         raise TrackingError(422, f"용기 종류 '{t.code}'는 위치 '{loc.code}'로 갈 수 없습니다(규칙 allowed_location_codes).")
 
 
+async def _check_overlap(
+    session: AsyncSession, unit_id: int, departed: datetime, arrived: Optional[datetime], exclude_id: Optional[int] = None
+) -> None:
+    """같은 용기의 다른 이동과 시간이 겹치면 거부합니다(한 용기는 한 번에 한 이동만)."""
+    end = arrived or datetime.max
+    for o in await _unit_movements(session, unit_id):
+        if o.id == exclude_id:
+            continue
+        o_end = o.arrived_at or datetime.max
+        if departed < o_end and o.departed_at < end:
+            raise TrackingError(
+                409,
+                f"같은 용기의 다른 이동(id={o.id}, 출발 {o.departed_at:%Y-%m-%d %H:%M})과 시간이 겹칩니다.",
+            )
+
+
 async def create_movement(session: AsyncSession, data: Dict[str, Any], user_id: Optional[int] = None) -> dict:
     u = await _get(session, HandlingUnit, data["handling_unit_id"], "용기")
     if not u.is_active:
@@ -319,6 +335,7 @@ async def create_movement(session: AsyncSession, data: Dict[str, Any], user_id: 
     arrived = data.get("arrived_at")
     if arrived is not None and arrived < departed:
         raise TrackingError(422, "도착 시각이 출발 시각보다 빠릅니다.")
+    await _check_overlap(session, u.id, departed, arrived)
 
     m = MovementEvent(
         handling_unit_id=u.id,
@@ -354,6 +371,7 @@ async def arrive_movement(session: AsyncSession, movement_id: int, arrived_at: O
     arrived = arrived_at or _now()
     if arrived < m.departed_at:
         raise TrackingError(422, "도착 시각이 출발 시각보다 빠릅니다.")
+    await _check_overlap(session, m.handling_unit_id, m.departed_at, arrived, exclude_id=m.id)
     m.arrived_at = arrived
     m.status = "completed"
     if note:
@@ -392,6 +410,7 @@ async def update_movement(session: AsyncSession, movement_id: int, data: Dict[st
         raise TrackingError(422, "출발 위치와 도착 위치가 같습니다.")
     if m.arrived_at is not None and m.arrived_at < m.departed_at:
         raise TrackingError(422, "도착 시각이 출발 시각보다 빠릅니다.")
+    await _check_overlap(session, m.handling_unit_id, m.departed_at, m.arrived_at, exclude_id=m.id)
     m.status = "completed" if m.arrived_at else "in_transit"
     session.add(m)
     await session.commit()

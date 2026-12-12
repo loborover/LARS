@@ -182,3 +182,27 @@ async def test_roles(client):
     assert (await client.post("/locations", json={"code": "X", "name": "x"})).status_code == 403
     client.app.state.role = "internal"
     assert (await client.post("/container-types", json={"code": "B", "name": "박스"})).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_overlapping_movements_rejected(client):
+    t, a, b, u = await _setup(client)
+    t0 = datetime(2026, 12, 12, 9, 0)
+    m1 = (await client.post("/movements", json={"handling_unit_id": u["id"], "to_location_id": b["id"],
+                                                 "departed_at": t0.isoformat(),
+                                                 "arrived_at": (t0 + timedelta(hours=1)).isoformat()})).json()
+    # 09:30 출발은 09:00~10:00 이동과 겹침
+    r = await client.post("/movements", json={"handling_unit_id": u["id"], "from_location_id": b["id"], "to_location_id": a["id"],
+                                              "departed_at": (t0 + timedelta(minutes=30)).isoformat(),
+                                              "arrived_at": (t0 + timedelta(minutes=50)).isoformat()})
+    assert r.status_code == 409
+    # 10:30 출발은 허용
+    m2 = (await client.post("/movements", json={"handling_unit_id": u["id"], "to_location_id": a["id"],
+                                                 "departed_at": (t0 + timedelta(minutes=90)).isoformat(),
+                                                 "arrived_at": (t0 + timedelta(minutes=100)).isoformat()})).json()
+    # 수정으로 겹치게 만드는 것도 거부
+    r = await client.patch(f"/movements/{m1['id']}", json={"arrived_at": (t0 + timedelta(minutes=95)).isoformat()})
+    assert r.status_code == 409
+    h = (await client.get(f"/units/{u['id']}/history")).json()
+    assert all(m["dwell_sec"] is None or m["dwell_sec"] >= 0 for m in h["movements"])
+    assert m2["status"] == "completed"
