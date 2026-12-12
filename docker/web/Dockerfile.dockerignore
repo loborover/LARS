@@ -1,0 +1,7 @@
+# 루트 컨텍스트 중 WebUI 빌드에 필요한 파일만 보냅니다.
+*
+!.WebUI/
+!docker/web/nginx.conf
+.WebUI/node_modules
+.WebUI/dist
+.WebUI/.env*

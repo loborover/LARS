@@ -1,0 +1,10 @@
+# 개발자용: 레지스트리 이미지 대신 내 PC의 소스로 직접 빌드할 때 사용합니다.
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+# (.WebUI 서브모듈이 필요합니다: git submodule update --init .WebUI)
+services:
+  backend:
+    build: ./backend
+  web:
+    build:
+      context: .
+      dockerfile: docker/web/Dockerfile

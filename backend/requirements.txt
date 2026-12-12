@@ -10,9 +10,13 @@ openpyxl
 xlsxwriter
 
 # DB
-sqlmodel>=0.0.21
+# 아래 두 버전 상한은 Docker 이미지 빌드 시 최신판이 설치되어 앱이 깨지는 것을 막기 위함
+# (SQLModel 0.0.45+: 시간대 없는 datetime 거부, SQLAlchemy 2.1: 기본 드라이버 변경)
+sqlmodel>=0.0.21,<0.0.45
+sqlalchemy>=2.0,<2.1
 alembic>=1.13.0
 asyncpg
+greenlet
 databases
 greenlet
 psycopg2-binary
