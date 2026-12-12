@@ -8,6 +8,7 @@
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from statistics import median
 from typing import Any, Dict, Iterable, List, Optional
@@ -539,7 +540,7 @@ async def layout_values(session: AsyncSession) -> dict:
     open_moves = (await session.execute(select(MovementEvent).where(MovementEvent.status == "in_transit"))).scalars().all()
     open_by_unit = {m.handling_unit_id: m for m in open_moves}
     now = _now()
-    at_ms = int(now.timestamp() * 1000)
+    at_ms = int(time.time() * 1000)  # utcnow()는 시간대가 없어 timestamp()가 서버 시간대에 따라 틀어집니다
 
     # 각 용기가 현재 위치에 도착한 시각(체류 시간 계산용)
     last_arrival: Dict[int, datetime] = {}
