@@ -3,4 +3,4 @@
 	url = https://github.com/loborover/.agent.git
 [submodule ".WebUI"]
 	path = .WebUI
-	url = http://github.com/loborover/LARS.web.git
+	url = https://github.com/loborover/LARS.web.git
