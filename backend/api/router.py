@@ -1,5 +1,5 @@
 from fastapi import APIRouter
-from api.routes import auth, bom, import_pipeline, dp, pl, items, psi, efficiency, wip, dashboard, admin, ai, tickets, background, users, health, logistics
+from api.routes import auth, bom, import_pipeline, dp, pl, items, psi, efficiency, wip, dashboard, admin, ai, tickets, background, users, health, logistics, tracking
 from api.routes.ws import router as ws_router
 
 router = APIRouter(prefix="/api/v1")
@@ -20,3 +20,4 @@ router.include_router(background.router, prefix="/background", tags=["background
 router.include_router(users.router, tags=["users"])
 router.include_router(health.router, prefix="/health", tags=["health"])
 router.include_router(logistics.router, prefix="/logistics", tags=["logistics"])
+router.include_router(tracking.router, prefix="/tracking", tags=["tracking"])
