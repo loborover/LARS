@@ -40,16 +40,10 @@ docker compose pull && docker compose up -d
 
 ## 1. GitHub에서 한 번만 해 둘 일
 
-### 1-1. WebUI 서브모듈용 토큰 등록 (필수)
-`LARS.web` 저장소가 **비공개**라서 GitHub Actions가 기본 권한으로는 받아올 수 없습니다.
-토큰을 등록하기 전까지는 `lars-web` 이미지만 건너뛰고 나머지는 정상 배포됩니다.
-
-1. https://github.com/settings/personal-access-tokens/new 에서 **Fine-grained token** 생성
-   - Repository access: `loborover/LARS.web` 만 선택
-   - Permissions → Repository permissions → **Contents: Read-only**
-2. https://github.com/loborover/LARS/settings/secrets/actions 에서 **New repository secret**
-   - Name: `SUBMODULE_TOKEN`
-   - Secret: 위에서 만든 토큰 값
+### 1-1. WebUI 서브모듈 (설정 불필요)
+`LARS.web` 저장소가 공개 저장소라서 GitHub Actions가 토큰 없이 받아 옵니다.
+나중에 `LARS.web` 을 비공개로 바꾸시면, LARS.web Contents 읽기 권한의 Fine-grained token을 만들어
+https://github.com/loborover/LARS/settings/secrets/actions 에 `SUBMODULE_TOKEN` 이름으로 등록해 주세요.
 
 ### 1-2. 이미지 공개 범위 정하기 (택1)
 처음 빌드가 끝나면 https://github.com/loborover?tab=packages 에 3개의 패키지가 생깁니다.

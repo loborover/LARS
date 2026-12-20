@@ -12,9 +12,9 @@
 #   1.2.3 / 1.2  : v1.2.3 형식의 Git 태그를 올렸을 때
 #
 # 필요한 설정
-#   - .WebUI 저장소(LARS.web)가 비공개이므로, 저장소 Secrets 에 SUBMODULE_TOKEN
-#     (LARS.web 읽기 권한이 있는 Personal Access Token)을 등록해야 lars-web 이미지가 만들어집니다.
-#     등록 전에는 lars-web 빌드만 건너뛰고 나머지는 정상 배포됩니다.
+#   - 없음. .WebUI 저장소(LARS.web)가 공개 저장소라 토큰 없이 받습니다.
+#     나중에 LARS.web 을 비공개로 바꾸면 저장소 Secrets 에 SUBMODULE_TOKEN
+#     (LARS.web 읽기 권한 Personal Access Token)을 등록해야 lars-web 이미지가 만들어집니다.
 
 name: Docker 이미지 배포
 
@@ -70,15 +70,18 @@ jobs:
         if: matrix.needs_webui
         shell: bash
         run: |
-          if [ -z "$SUBMODULE_TOKEN" ]; then
-            echo "::warning title=lars-web 건너뜀::SUBMODULE_TOKEN 시크릿이 없어 비공개 LARS.web 저장소를 받을 수 없습니다. README의 배포 가이드를 참고해 등록해 주세요."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-            exit 0
+          # LARS.web 이 공개 저장소면 토큰 없이 받습니다.
+          # 비공개로 바꾼 경우에만 SUBMODULE_TOKEN 시크릿이 필요합니다.
+          if [ -n "$SUBMODULE_TOKEN" ]; then
+            git config --global url."https://x-access-token:${SUBMODULE_TOKEN}@github.com/".insteadOf "https://github.com/"
+            git config --global --add url."https://x-access-token:${SUBMODULE_TOKEN}@github.com/".insteadOf "http://github.com/"
           fi
-          git config --global url."https://x-access-token:${SUBMODULE_TOKEN}@github.com/".insteadOf "https://github.com/"
-          git config --global --add url."https://x-access-token:${SUBMODULE_TOKEN}@github.com/".insteadOf "http://github.com/"
-          git submodule update --init --depth 1 .WebUI
-          echo "skip=false" >> "$GITHUB_OUTPUT"
+          if git submodule update --init --depth 1 .WebUI; then
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning title=lars-web 건너뜀::LARS.web 저장소를 받지 못했습니다. 비공개 저장소라면 SUBMODULE_TOKEN 시크릿을 등록해 주세요."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: 이미지 이름 정하기
         if: steps.webui.outputs.skip != 'true'
