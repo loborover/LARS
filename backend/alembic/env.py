@@ -14,6 +14,7 @@ import models.user, models.vendor, models.bom, models.daily_plan
 import models.part_list, models.item_master, models.psi
 import models.efficiency, models.wip, models.ticket
 import models.import_batch, models.ai
+import models.assignment, models.logistics, models.tracking
 from core.database import get_sync_engine
 
 # this is the Alembic Config object, which provides
